@@ -22,8 +22,11 @@ class ValidationIssue:
 
 
 def load_config(config_path: str | Path) -> dict[str, Any]:
-    with open(config_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    path = Path(config_path)
+    with open(path, "r", encoding="utf-8") as f:
+        config = json.load(f)
+    config["__config_dir"] = str(path.resolve().parent)
+    return config
 
 
 def read_bank_statement(input_path: str | Path, config: dict[str, Any], sheet_name: str | None = None) -> pd.DataFrame:
@@ -51,6 +54,8 @@ class BasicValidator:
         self.config = config
         self.rules = config["basic_validation"]
         self.header_row = int(config["excel"].get("header_row", 1))
+        category_rule = self.rules.get("category_pair_rules", {})
+        self.category_combinations = _load_category_combinations(config, category_rule)
 
     def validate(self, df: pd.DataFrame) -> list[ValidationIssue]:
         issues = self._validate_columns(df)
@@ -95,6 +100,7 @@ class BasicValidator:
 
         self._validate_amount_pair(row_number, row, issues)
         self._validate_allowed_values(row_number, row, issues)
+        self._validate_category_pair(row_number, row, issues)
         return issues
 
     def _validate_amount_pair(self, row_number: int, row: pd.Series, issues: list[ValidationIssue]) -> None:
@@ -116,8 +122,47 @@ class BasicValidator:
     def _validate_allowed_values(self, row_number: int, row: pd.Series, issues: list[ValidationIssue]) -> None:
         for column, values in self.rules.get("allowed_values", {}).items():
             value = _to_text(row.get(column))
-            if value and value not in set(values):
-                issues.append(_issue("basic", row_number, "VALUE_NOT_ALLOWED", column, value, "字段值不在允许范围内", "请在 config/bank_statement_rules.json 中维护允许值，或修正上传数据。"))
+            if value and value not in set(map(str, values)):
+                issues.append(_issue("basic", row_number, "VALUE_NOT_ALLOWED", column, value, "字段值不在允许范围内", "请维护允许值，或修正上传数据。"))
+
+    def _validate_category_pair(self, row_number: int, row: pd.Series, issues: list[ValidationIssue]) -> None:
+        rule = self.rules.get("category_pair_rules", {})
+        if not rule.get("enabled", False):
+            return
+
+        dimension_columns = rule.get("dimension_columns", [])
+        major_column = rule.get("major_column")
+        minor_column = rule.get("minor_column")
+        if not major_column or not minor_column:
+            return
+
+        required_columns = [*dimension_columns, major_column, minor_column]
+        missing_columns = [column for column in required_columns if column not in row.index]
+        if missing_columns:
+            issues.append(_issue("basic", row_number, "CATEGORY_RULE_COLUMN_MISSING", ",".join(missing_columns), "", "分类组合校验缺少必要字段", "请检查配置字段名是否和 Excel 表头一致。"))
+            return
+
+        dimensions = {column: _to_text(row.get(column)) for column in dimension_columns}
+        major = _to_text(row.get(major_column))
+        minor = _to_text(row.get(minor_column))
+        if not major and not minor:
+            return
+
+        subject_rules = [item for item in self.category_combinations if _matches_dimensions(item, dimensions)]
+        if not subject_rules:
+            value = _format_category_value(dimensions, major, minor)
+            issues.append(_issue("basic", row_number, "NO_CATEGORY_RULE_FOR_SUBJECT", f"{major_column}/{minor_column}", value, "当前主体/币种/银行/账号没有配置分类组合规则", "请维护该账号的合法组合，或修正上传数据。"))
+            return
+
+        is_allowed = any(
+            _matches_dimensions(item, dimensions)
+            and _to_text(item.get(major_column)) == major
+            and _to_text(item.get(minor_column)) == minor
+            for item in self.category_combinations
+        )
+        if not is_allowed:
+            value = _format_category_value(dimensions, major, minor)
+            issues.append(_issue("basic", row_number, "CATEGORY_PAIR_NOT_ALLOWED", f"{major_column}/{minor_column}", value, "收支大类和收支小类组合不合法", "请检查分类是否填错；如果是新增合法组合，请走规则审批流程。"))
 
 
 class HistoryComparator:
@@ -176,6 +221,38 @@ def _issue(step: str, row_number: int, rule_id: str, field: str, value: object, 
     return ValidationIssue(step, row_number, "ERROR", rule_id, field, value, message, suggestion)
 
 
+def _load_category_combinations(config: dict[str, Any], rule: dict[str, Any]) -> list[dict[str, object]]:
+    rule_file = rule.get("rule_file")
+    if not rule_file:
+        return rule.get("allowed_combinations", [])
+
+    rule_path = Path(rule_file)
+    if not rule_path.is_absolute():
+        rule_path = Path(config.get("__config_dir", ".")) / rule_path
+    if not rule_path.exists():
+        return []
+
+    if rule_path.suffix.lower() in {".xlsx", ".xls"}:
+        df = pd.read_excel(rule_path, dtype=str).fillna("")
+    else:
+        df = pd.read_csv(rule_path, dtype=str).fillna("")
+    df.columns = [str(column).strip() for column in df.columns]
+    return df.map(lambda value: str(value).strip()).to_dict(orient="records")
+
+
+def _matches_dimensions(rule_item: dict[str, object], dimensions: dict[str, str]) -> bool:
+    for column, expected in dimensions.items():
+        configured = _to_text(rule_item.get(column))
+        if configured not in {"*", expected}:
+            return False
+    return True
+
+
+def _format_category_value(dimensions: dict[str, str], major: str, minor: str) -> str:
+    dimension_text = "|".join(f"{key}={value}" for key, value in dimensions.items())
+    return f"{dimension_text}|收支大类={major}|收支小类={minor}"
+
+
 def _normalize_column_name(column: object) -> str:
     if column is None:
         return ""
@@ -204,9 +281,10 @@ def _to_text(value: object) -> str:
         except Exception:
             pass
     text = str(value).strip()
-    parsed_date = pd.to_datetime(text, errors="coerce")
-    if not pd.isna(parsed_date) and any(separator in text for separator in ("-", "/")):
-        return parsed_date.strftime("%Y-%m-%d")
+    if any(separator in text for separator in ("-", "/")) and any(char.isdigit() for char in text):
+        parsed_date = pd.to_datetime(text, errors="coerce")
+        if not pd.isna(parsed_date):
+            return parsed_date.strftime("%Y-%m-%d")
     if text.endswith(".0"):
         return text[:-2]
     return text

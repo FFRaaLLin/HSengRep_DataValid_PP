@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+
+# Runtime outputs
+output/
+webapp/uploads/
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# OS files
+Thumbs.db
+desktop.ini

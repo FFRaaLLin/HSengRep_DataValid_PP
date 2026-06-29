@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DataValid_PP 校验工作台</title>
+  <style>
+    :root {
+      --border: #d8dde6;
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --error: #b42318;
+      --error-bg: #fff1f0;
+      --ok: #067647;
+      --accent: #2563eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+    header {
+      height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+    }
+    header h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 650;
+    }
+    button, input::file-selector-button {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 6px;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+    main {
+      height: calc(100vh - 56px);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 12px;
+      padding: 12px;
+    }
+    .left, .right {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+    .stats {
+      display: flex;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .stat strong { color: var(--text); }
+    .table-wrap {
+      height: calc(100% - 61px);
+      overflow: auto;
+    }
+    table {
+      border-collapse: collapse;
+      width: max-content;
+      min-width: 100%;
+      font-size: 13px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      padding: 0;
+      white-space: nowrap;
+      min-width: 130px;
+      max-width: 260px;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: #f9fafb;
+      text-align: left;
+      padding: 8px;
+      font-weight: 650;
+    }
+    th:first-child, td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: #fff;
+      min-width: 70px;
+    }
+    th:first-child { z-index: 3; background: #f9fafb; }
+    td input {
+      width: 100%;
+      min-width: 130px;
+      border: 0;
+      padding: 8px;
+      font: inherit;
+      background: transparent;
+      outline: none;
+    }
+    tr.has-error td:first-child {
+      color: var(--error);
+      font-weight: 700;
+    }
+    td.cell-error input {
+      background: var(--error-bg);
+      color: var(--error);
+    }
+    .right {
+      display: flex;
+      flex-direction: column;
+    }
+    .side-head {
+      padding: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .side-head h2 {
+      margin: 0 0 8px;
+      font-size: 15px;
+    }
+    .filters {
+      display: flex;
+      gap: 8px;
+    }
+    .issues {
+      overflow: auto;
+      padding: 8px;
+    }
+    .issue {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--error);
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      background: #fff;
+    }
+    .issue .meta {
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .issue .msg {
+      color: var(--error);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .empty {
+      padding: 20px;
+      color: var(--muted);
+      text-align: center;
+    }
+    .status-ok { color: var(--ok); font-weight: 700; }
+    .status-error { color: var(--error); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>DataValid_PP 校验工作台</h1>
+    <div class="stats">
+      <span class="stat">批次：<strong id="batchText">未上传</strong></span>
+      <span class="stat">状态：<strong id="statusText">等待文件</strong></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="left">
+      <div class="toolbar">
+        <input id="fileInput" type="file" accept=".xlsx,.xls" />
+        <button class="primary" id="uploadBtn">上传并校验</button>
+        <button id="validateBtn" disabled>重新校验</button>
+        <label><input id="onlyErrors" type="checkbox" /> 只看错误行</label>
+        <div class="stats">
+          <span>行数：<strong id="rowCount">0</strong></span>
+          <span>问题：<strong id="issueCount">0</strong></span>
+          <span>错误行：<strong id="errorRows">0</strong></span>
+        </div>
+      </div>
+      <div class="table-wrap" id="tableWrap">
+        <div class="empty">上传 Excel 后显示可编辑表格。</div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="side-head">
+        <h2>问题列表</h2>
+        <div class="filters">
+          <button id="firstIssueBtn" disabled>定位首个问题</button>
+        </div>
+      </div>
+      <div class="issues" id="issuesPanel">
+        <div class="empty">暂无问题。</div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const state = {
+      batchId: null,
+      columns: [],
+      rows: [],
+      issuesByRowId: {},
+      dirty: new Map()
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    $("uploadBtn").addEventListener("click", uploadFile);
+    $("validateBtn").addEventListener("click", validateBatch);
+    $("onlyErrors").addEventListener("change", renderTable);
+    $("firstIssueBtn").addEventListener("click", () => {
+      const first = Object.keys(state.issuesByRowId)[0];
+      if (first) scrollToRow(first);
+    });
+
+    async function uploadFile() {
+      const file = $("fileInput").files[0];
+      if (!file) return alert("请选择 Excel 文件。");
+      setStatus("上传中...");
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/upload", { method: "POST", body: form });
+      await loadResponse(res);
+    }
+
+    async function validateBatch() {
+      if (state.dirty.size) await saveDirty();
+      setStatus("校验中...");
+      const res = await fetch(`/api/batches/${state.batchId}/validate`, { method: "POST" });
+      await loadResponse(res);
+    }
+
+    async function saveDirty() {
+      const updates = Array.from(state.dirty.values());
+      state.dirty.clear();
+      const res = await fetch(`/api/batches/${state.batchId}/rows`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updates })
+      });
+      await loadResponse(res, false);
+    }
+
+    async function loadResponse(res, rerender = true) {
+      if (!res.ok) {
+        const text = await res.text();
+        setStatus("失败");
+        alert(text);
+        return;
+      }
+      const data = await res.json();
+      state.batchId = data.batch_id;
+      state.columns = data.columns;
+      state.rows = data.rows;
+      state.issuesByRowId = data.issues_by_row_id || {};
+      $("batchText").textContent = data.batch_id;
+      $("rowCount").textContent = data.summary.total_rows;
+      $("issueCount").textContent = data.summary.issue_count;
+      $("errorRows").textContent = data.summary.error_rows;
+      $("validateBtn").disabled = false;
+      $("firstIssueBtn").disabled = data.summary.error_rows === 0;
+      setStatus(data.summary.issue_count ? "存在问题" : "通过");
+      if (rerender) {
+        renderTable();
+        renderIssues();
+      }
+    }
+
+    function renderTable() {
+      if (!state.rows.length) {
+        $("tableWrap").innerHTML = `<div class="empty">上传 Excel 后显示可编辑表格。</div>`;
+        return;
+      }
+      const onlyErrors = $("onlyErrors").checked;
+      const rows = onlyErrors ? state.rows.filter(r => state.issuesByRowId[r.row_id]) : state.rows;
+      const head = ["row_id", ...state.columns].map(c => `<th>${escapeHtml(c === "row_id" ? "行" : c)}</th>`).join("");
+      const body = rows.map(row => {
+        const issues = state.issuesByRowId[row.row_id] || [];
+        const rowClass = issues.length ? "has-error" : "";
+        const cells = [`<td>${row.row_id}</td>`].concat(state.columns.map(col => {
+          const hasIssue = issues.some(issue => String(issue.field || "").includes(col) || String(issue.field || "").includes("/"));
+          return `<td class="${hasIssue ? "cell-error" : ""}">
+            <input data-row="${row.row_id}" data-field="${escapeAttr(col)}" value="${escapeAttr(row[col] ?? "")}" />
+          </td>`;
+        })).join("");
+        return `<tr id="row-${row.row_id}" class="${rowClass}">${cells}</tr>`;
+      }).join("");
+      $("tableWrap").innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+      $("tableWrap").querySelectorAll("input[data-row]").forEach(input => {
+        input.addEventListener("change", onCellChange);
+      });
+    }
+
+    function renderIssues() {
+      const all = Object.values(state.issuesByRowId).flat();
+      if (!all.length) {
+        $("issuesPanel").innerHTML = `<div class="empty status-ok">全部通过。</div>`;
+        return;
+      }
+      $("issuesPanel").innerHTML = all.map(issue => `
+        <div class="issue" data-row="${issue.row_id}">
+          <div class="meta">行 ${issue.row_id} · ${escapeHtml(issue.rule_id || "")} · ${escapeHtml(issue.field || "")}</div>
+          <div class="msg">${escapeHtml(issue.message || "")}</div>
+        </div>
+      `).join("");
+      $("issuesPanel").querySelectorAll(".issue").forEach(el => {
+        el.addEventListener("click", () => scrollToRow(el.dataset.row));
+      });
+    }
+
+    async function onCellChange(event) {
+      const input = event.target;
+      const key = `${input.dataset.row}|${input.dataset.field}`;
+      state.dirty.set(key, {
+        row_id: Number(input.dataset.row),
+        field: input.dataset.field,
+        value: input.value
+      });
+      setStatus(`有 ${state.dirty.size} 个未保存修改`);
+    }
+
+    function scrollToRow(rowId) {
+      const el = $(`row-${rowId}`);
+      if (el) {
+        el.scrollIntoView({ block: "center", inline: "nearest" });
+        el.style.outline = "2px solid #2563eb";
+        setTimeout(() => el.style.outline = "", 1200);
+      }
+    }
+
+    function setStatus(text) {
+      $("statusText").textContent = text;
+      $("statusText").className = text === "通过" ? "status-ok" : (text.includes("问题") || text === "失败" ? "status-error" : "");
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    function escapeAttr(value) {
+      return escapeHtml(value).replace(/`/g, "&#96;");
+    }
+  </script>
+</body>
+</html>
